@@ -40,18 +40,15 @@ switch (command) {
     break;
   }
   case "hash-object": {
-    // get file name from commandArgs
     const [_flag, filePath] = commandArgs;
 
     if (!filePath) {
       throw new Error("File path not found. Usage: hash-object -w <file-path>");
     }
 
-    // read file contents and format it into a string: 'blob <size>\0<content>'
+    // Format file content into a blob object: 'blob <size>\0<content>'.
     const fileContent = fs.readFileSync(filePath).toString();
     const blobObject = `blob ${fileContent.length}\0${fileContent}`;
-
-    // compute the SHA-1 hash for the formatted string
     const blobSha = crypto.hash("sha1", blobObject);
 
     fs.mkdirSync(`${GIT_DIR}/objects/${blobSha.slice(undefined, 2)}`, {
@@ -59,9 +56,7 @@ switch (command) {
     });
     fs.writeFileSync(objectPath(blobSha), zlib.deflateSync(blobObject));
 
-    // print SHA-1 to stdout
     process.stdout.write(blobSha);
-
     break;
   }
   default:
