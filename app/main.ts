@@ -15,7 +15,6 @@ switch (command) {
     console.log("Initialized git directory");
     break;
   case "cat-file":
-    // get blobSha from args
     const blobSha = args[2];
 
     if (!blobSha) {
@@ -24,21 +23,19 @@ switch (command) {
 
     const firstShaPart = blobSha.slice(undefined, 2);
     const secondShaPart = blobSha.slice(2);
-    // console.debug(firstShaPart, secondShaPart);
 
-    // fetch corresponding file from .git/objects/{firstShaPart}/{secondShaPart}
+    // Fetch corresponding file from .git/objects/{firstShaPart}/{secondShaPart}.
     const buffer = fs.readFileSync(
       `${GIT_DIR}/objects/${firstShaPart}/${secondShaPart}`,
     );
 
-    // decompress file content using Zlib
-    const decompressedFile = zlib.inflateSync(buffer).toString();
+    const decompressedBlob = zlib.inflateSync(buffer).toString();
 
-    // extract 'content', since file is stored as 'blob <size>\0<content>'
-    const sizeAndContent = consume(decompressedFile, "blob ");
-    const [_sizeString, content] = sizeAndContent.split("\0", 2);
-    // console.debug(sizeString, content);
-    process.stdout.write(content);
+    // Blob object is stored as 'blob <size>\0<content>'.
+    const sizeAndBlobContent = consume(decompressedBlob, "blob ");
+    const [_sizeString, blobContent] = sizeAndBlobContent.split("\0", 2);
+
+    process.stdout.write(blobContent);
     break;
   default:
     throw new Error(`Unknown command ${command}`);
