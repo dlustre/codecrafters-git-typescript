@@ -1,17 +1,117 @@
 import * as fs from "fs";
 import * as zlib from "zlib";
 import * as crypto from "crypto";
-import { consume } from "./lib";
+import path from "path";
 
 const GIT_DIR = ".git";
 const DELIMITER = "\0";
 const SHA_BYTE_SIZE = 20;
+const FILE_MODE = "100644";
+const DIR_MODE = "40000";
 const [command, ...commandArgs] = process.argv.slice(2);
 
 function objectPath(shaHash: string) {
   const firstShaPart = shaHash.slice(undefined, 2);
   const secondShaPart = shaHash.slice(2);
   return `${GIT_DIR}/objects/${firstShaPart}/${secondShaPart}`;
+}
+
+function writeBlobObject(blobContent: Buffer) {
+  return writeObject(
+    Buffer.concat([
+      Buffer.from(`blob ${blobContent.length}${DELIMITER}`),
+      blobContent,
+    ]),
+  );
+}
+
+function writeTreeObject(treeContent: Buffer) {
+  return writeObject(
+    Buffer.concat([
+      Buffer.from(`tree ${treeContent.length}${DELIMITER}`),
+      treeContent,
+    ]),
+  );
+}
+
+function writeObject(object: Buffer) {
+  const shaHash = crypto.hash("sha1", object);
+
+  fs.mkdirSync(`${GIT_DIR}/objects/${shaHash.slice(undefined, 2)}`, {
+    recursive: true,
+  });
+  fs.writeFileSync(objectPath(shaHash), zlib.deflateSync(object));
+
+  return shaHash;
+}
+
+function writeTreeRecursively(dirPath: string): string {
+  const entries = fs
+    .readdirSync(dirPath, {
+      withFileTypes: true,
+    })
+    .filter((entry) => entry.name !== GIT_DIR)
+    .map((entry) => {
+      const type = (() => {
+        if (entry.isFile()) {
+          return "file" as const;
+        }
+
+        if (entry.isDirectory()) {
+          return "directory" as const;
+        }
+
+        throw new Error(`Read a file ${entry.name} with an unexpected type`);
+      })();
+
+      const mode = (() => {
+        if (entry.isFile()) {
+          return FILE_MODE;
+        }
+
+        if (entry.isDirectory()) {
+          return DIR_MODE;
+        }
+
+        throw new Error(`Read a file ${entry.name} with an unexpected type`);
+      })();
+
+      return {
+        type,
+        mode,
+        ...entry,
+      };
+    });
+
+  const hashedEntries = entries
+    .map((entry) => {
+      const shaHash = (() => {
+        if (entry.type === "file") {
+          const fileContent = fs.readFileSync(
+            path.join(entry.parentPath, entry.name),
+          );
+
+          return writeBlobObject(fileContent);
+        }
+
+        return writeTreeRecursively(path.join(entry.parentPath, entry.name));
+      })();
+
+      return {
+        ...entry,
+        shaHash,
+      };
+    })
+    .sort((a, b) => a.name.localeCompare(b.name));
+
+  const entriesBuffer = hashedEntries.map((entry) =>
+    Buffer.concat([
+      Buffer.from(`${entry.mode} ${entry.name}${DELIMITER}`),
+      Buffer.from(entry.shaHash, "hex"),
+    ]),
+  );
+
+  return writeTreeObject(Buffer.concat(entriesBuffer));
 }
 
 switch (command) {
@@ -31,10 +131,7 @@ switch (command) {
 
     const fileBuffer = fs.readFileSync(objectPath(blobSha));
     const decompressedBlob = zlib.inflateSync(fileBuffer).toString();
-
-    // Blob object is stored as 'blob <size>\0<content>'.
-    const sizeAndBlobContent = consume(decompressedBlob, "blob ");
-    const [_sizeString, blobContent] = sizeAndBlobContent.split(DELIMITER, 2);
+    const [_header, blobContent] = decompressedBlob.split(DELIMITER, 2);
 
     process.stdout.write(blobContent);
     break;
@@ -46,15 +143,7 @@ switch (command) {
       throw new Error("File path not found. Usage: hash-object -w <file-path>");
     }
 
-    // Format file content into a blob object: 'blob <size>\0<content>'.
-    const fileContent = fs.readFileSync(filePath).toString();
-    const blobObject = `blob ${fileContent.length}${DELIMITER}${fileContent}`;
-    const blobSha = crypto.hash("sha1", blobObject);
-
-    fs.mkdirSync(`${GIT_DIR}/objects/${blobSha.slice(undefined, 2)}`, {
-      recursive: true,
-    });
-    fs.writeFileSync(objectPath(blobSha), zlib.deflateSync(blobObject));
+    const blobSha = writeBlobObject(fs.readFileSync(filePath));
 
     process.stdout.write(blobSha);
     break;
@@ -100,6 +189,10 @@ switch (command) {
     });
 
     console.log(parsedTreeEntries.map((entry) => entry.name).join("\n"));
+    break;
+  }
+  case "write-tree": {
+    process.stdout.write(writeTreeRecursively(process.cwd()));
     break;
   }
   default:
