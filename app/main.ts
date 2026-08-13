@@ -8,6 +8,9 @@ const DELIMITER = "\0";
 const SHA_BYTE_SIZE = 20;
 const FILE_MODE = "100644";
 const DIR_MODE = "40000";
+const PERSON_NAME = "John Doe";
+const PERSON_EMAIL = "john@example.com";
+const TIMESTAMP_AND_OFFSET = "1234567890 +0000";
 const [command, ...commandArgs] = process.argv.slice(2);
 
 function objectPath(shaHash: string) {
@@ -30,6 +33,15 @@ function writeTreeObject(treeContent: Buffer) {
     Buffer.concat([
       Buffer.from(`tree ${treeContent.length}${DELIMITER}`),
       treeContent,
+    ]),
+  );
+}
+
+function writeCommitObject(commitContent: Buffer) {
+  return writeObject(
+    Buffer.concat([
+      Buffer.from(`commit ${commitContent.length}${DELIMITER}`),
+      commitContent,
     ]),
   );
 }
@@ -193,6 +205,33 @@ switch (command) {
   }
   case "write-tree": {
     process.stdout.write(writeTreeRecursively(process.cwd()));
+    break;
+  }
+  case "commit-tree": {
+    const [treeSha, _parentFlag, parentSha, _msg, commitMsg] = commandArgs;
+
+    // Create the commit object, which has the following format:
+    //
+    // commit <size>\0tree <tree_sha>
+    // parent <parent_sha>
+    // author <name> <<email>> <timestamp> <timezone>
+    // committer <name> <<email>> <timestamp> <timezone>
+    //
+    // <commit message>
+    //
+    const commitContent = Buffer.from(
+      [
+        `tree ${treeSha}`,
+        `parent ${parentSha}`,
+        `author ${PERSON_NAME} <${PERSON_EMAIL}> ${TIMESTAMP_AND_OFFSET}`,
+        `committer ${PERSON_NAME} <${PERSON_EMAIL}> ${TIMESTAMP_AND_OFFSET}`,
+        `\n${commitMsg}\n`,
+      ].join("\n"),
+    );
+
+    const commitSha = writeCommitObject(commitContent);
+
+    process.stdout.write(commitSha);
     break;
   }
   default:
